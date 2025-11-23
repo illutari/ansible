@@ -1,0 +1,38 @@
+---
+- name: Update /etc/hosts with current IP for skynet.local
+  hosts: localhost
+  connection: local
+  become: no  # Default; override per-task for sudo
+
+  tasks:
+
+    - name: Comment out existing uncommented skynet.local entry in /etc/hosts
+      become: yes  # Requires sudo for /etc/hosts edits
+      lineinfile:
+        path: /etc/hosts
+        regexp: '^\s*(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\s+skynet\.local\s*$'  # Matches uncommented IPv4 followed by hostname
+        line: '# \1 skynet.local'  # Prepends # to comment it out, preserving the old IP for reference
+        backrefs: yes  # Enables using \1 to reference the matched IP
+        state: present  # Only applies if the regexp matches
+      # Breakdown: This ensures only uncommented lines are targeted (regexp doesn't match if line starts with #). If no match, nothing changes. This step prevents resolution from using a stale /etc/hosts entry.
+
+    - name: "Call Role"
+      include_role:
+        name: "getip"
+        tasks_from: "python.yaml"
+      vars:
+        total_time: []
+
+    - name: "Time Taken"
+      debug:
+        msg: "{{ total_time }}"
+
+    - name: Uncomment and update skynet.local with {{ current_ip }} in /etc/hosts
+      become: yes
+      lineinfile:
+        path: /etc/hosts
+        regexp: '^#\s*\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\s+skynet\.local\s*$'  # Matches the newly commented line (or any commented skynet.local)
+        line: '{{ current_ip }} skynet.local'  # Replaces with new IP, uncommented
+        state: present
+      when: current_ip is defined  # Only run if IP was successfully resolved
+      # Breakdown: This "uncomments" by replacing the entire matched commented line with the new uncommented one. If no commented line exists (e.g., first run), it adds it at the end. Idempotent: Won't add duplicates.
